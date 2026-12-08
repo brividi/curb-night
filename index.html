@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curb Night: Waltham Trash Day Map</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>Curb Night</h1>
+    <p class="sub">Trash days around Waltham. Pick the night you're going out.</p>
+  </div>
+  <div class="controls">
+    <div class="days" role="radiogroup" aria-label="Night you're going out">
+      <button data-d="0" role="radio">Sun</button>
+      <button data-d="1" role="radio">Mon</button>
+      <button data-d="2" role="radio">Tue</button>
+      <button data-d="3" role="radio">Wed</button>
+      <button data-d="4" role="radio">Thu</button>
+      <button data-d="5" role="radio">Fri</button>
+      <button data-d="6" role="radio">Sat</button>
+    </div>
+    <div class="mode" role="radiogroup" aria-label="Timing">
+      <button data-m="eve" role="radio" title="Stuff goes out the evening before pickup">Night before</button>
+      <button data-m="morn" role="radio" title="Pickup is this day, go early">Morning of</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div id="map" aria-label="Map of trash zones"></div>
+  <aside id="panel">
+    <div id="summary"></div>
+    <div id="list"></div>
+    <details class="about">
+      <summary>Where this comes from</summary>
+      <p>Zones come from each city's own GIS map: Waltham, Newton, Boston and Concord (Concord is mapped by parcel, so it shows as dots). Other towns don't publish a zone map, so they show in gray with a link to their lookup.</p>
+      <p>Holidays push pickup back a day for the rest of that week. Check the town calendar on holiday weeks.</p>
+    </details>
+  </aside>
+</main>
+
+<script src="vendor/leaflet.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
