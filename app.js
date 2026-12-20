@@ -211,10 +211,14 @@
         var r = results[el.dataset.i];
         if (r && r.bounds.isValid()) map.fitBounds(r.bounds, { padding: [30, 30] });
         else if (el.dataset.town && townLayers[el.dataset.town]) map.fitBounds(townLayers[el.dataset.town].getBounds(), { padding: [30, 30] });
-        if (window.innerWidth <= 760) document.getElementById("map").scrollIntoView({ behavior: "smooth" });
+        if (window.innerWidth <= 760) document.getElementById("map").scrollIntoView({ behavior: "smooth", block: "center" });
       });
     });
 
+  }
+
+  // Saved only when you tap, so a plain open always starts on tonight.
+  function saveHash() {
     history.replaceState(null, "", "#" + ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][state.night] + "-" + state.mode);
   }
 
@@ -229,10 +233,50 @@
   }
 
   document.querySelectorAll(".days button").forEach(function (b) {
-    b.addEventListener("click", function () { state.night = +b.dataset.d; render(); });
+    b.addEventListener("click", function () { state.night = +b.dataset.d; render(); saveHash(); });
   });
   document.querySelectorAll(".mode button").forEach(function (b) {
-    b.addEventListener("click", function () { state.mode = b.dataset.m; render(); });
+    b.addEventListener("click", function () { state.mode = b.dataset.m; render(); saveHash(); });
+  });
+
+  // ---------- where am I ----------
+  var me = null, meRing = null;
+  var locate = L.control({ position: "topright" });
+  locate.onAdd = function () {
+    var b = L.DomUtil.create("button", "locate");
+    b.type = "button";
+    b.textContent = "Find me";
+    L.DomEvent.disableClickPropagation(b);
+    b.addEventListener("click", function () {
+      b.textContent = "Finding…";
+      map.locate({ setView: true, maxZoom: 15, enableHighAccuracy: true, timeout: 15000 });
+    });
+    locate.button = b;
+    return b;
+  };
+  locate.addTo(map);
+  map.on("locationfound", function (e) {
+    locate.button.textContent = "Find me";
+    if (me) { me.remove(); meRing.remove(); }
+    meRing = L.circle(e.latlng, { radius: e.accuracy, color: "#1c6dd0", weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
+    me = L.circleMarker(e.latlng, { radius: 8, color: "#fff", weight: 3, fillColor: "#1c6dd0", fillOpacity: 1, interactive: false }).addTo(map);
+  });
+  map.on("locationerror", function (e) {
+    locate.button.textContent = "Find me";
+    alert(e.code === 1
+      ? "Location is turned off for this site. On iPhone: Settings > Privacy & Security > Location Services > Safari Websites."
+      : "Couldn't get your location. Try again outside or with a better signal.");
+  });
+
+  // Phones keep the page open in the background: jump to tonight when the date has changed.
+  var openedOn = new Date().toDateString();
+  document.addEventListener("visibilitychange", function () {
+    var today = new Date().toDateString();
+    if (document.hidden || today === openedOn) return;
+    openedOn = today;
+    state.night = new Date().getDay();
+    render();
+    history.replaceState(null, "", location.pathname);
   });
 
   render();
