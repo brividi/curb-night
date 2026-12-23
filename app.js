@@ -64,7 +64,23 @@
     maxZoom: 16, pane: "streetLabels"
   }).addTo(map);
 
+  // Home value layers sit under the zone outlines. Taps go to the zones, which add the home value to their popup.
+  map.createPane("wealth").style.zIndex = 390;
+  map.getPane("wealth").style.pointerEvents = "none";
+  var wealthRenderer = L.canvas({ pane: "wealth" });
+  var coldWealth = null, hotWealth = L.layerGroup().addTo(map), betPins = L.layerGroup().addTo(map);
+  var lastTap = null;
+  map.on("preclick", function (e) { lastTap = e.latlng; });
+  function wealthLine() {
+    var a = state.wealth !== "off" && lastTap && Wealth.at(lastTap.lat, lastTap.lng);
+    if (state.wealth === "off") return "";
+    if (!a) return "<br>No home value data here (mostly rentals or no homes)";
+    return "<br>Typical home here: <b>" + Wealth.money(a.home) + "</b>" +
+      (a.income ? "<br>Typical household income: " + (a.income >= 250000 ? "$250k+" : "$" + Math.round(a.income / 1000) + "k") : "");
+  }
+
   var townLayers = {};
+
   L.geoJSON(D.towns, {
     style: function (f) {
       var t = f.properties.TOWN;
@@ -82,9 +98,9 @@
       var t = f.properties.TOWN;
       townLayers[t] = layer;
       var o = OTHER[t];
-      layer.bindPopup("<b>" + titleCase(t) + "</b><br>" +
+      layer.bindPopup(function () { return "<b>" + titleCase(t) + "</b><br>" +
         (o ? o.note : "No zone map published.") +
-        (o && o.none ? "" : '<br><a href="' + ((o && o.link) || MASS_LINKS) + '" target="_blank" rel="noopener">Find the schedule</a>'));
+        (o && o.none ? "" : '<br><a href="' + ((o && o.link) || MASS_LINKS) + '" target="_blank" rel="noopener">Find the schedule</a>') + wealthLine(); });
     }
   }).addTo(map);
 
@@ -96,8 +112,8 @@
         layer._days = days;
         var dayTxt = days.map(function (n) { return DAY_NAMES[n]; }).join(" & ");
         var eve = days.map(function (n) { return DAY_NAMES[n - 1]; }).join(" & ");
-        layer.bindPopup("<b>" + z.name + "</b> · " + z.label(f.properties) +
-          "<br>Trash day: <b>" + dayTxt + "</b><br>Stuff goes out: " + eve + " night");
+        layer.bindPopup(function () { return "<b>" + z.name + "</b> · " + z.label(f.properties) +
+          "<br>Trash day: <b>" + dayTxt + "</b><br>Stuff goes out: " + eve + " night" + wealthLine(); });
       }
     }).addTo(map);
   });
@@ -106,24 +122,90 @@
   var concordPts = D.concord.map(function (p) {
     var m = L.circleMarker([p[1], p[0]], { radius: 2.5, weight: 0, fillOpacity: 0.8 });
     m._day = p[2];
-    m.bindPopup("<b>Concord</b> · parcel<br>Trash day: <b>" + DAY_NAMES[p[2]] +
-      "</b><br>Stuff goes out: " + DAY_NAMES[p[2] - 1] + " night");
+    m.bindPopup(function () { return "<b>Concord</b> · parcel<br>Trash day: <b>" + DAY_NAMES[p[2]] +
+      "</b><br>Stuff goes out: " + DAY_NAMES[p[2] - 1] + " night" + wealthLine(); });
     concordLayer.addLayer(m);
     return m;
   });
 
   var legend = L.control({ position: "bottomleft" });
   legend.onAdd = function () {
-    var div = L.DomUtil.create("div", "legend");
-    div.innerHTML = '<div><i style="background:' + HOT + '"></i>Trash out</div>' +
-      '<div><i style="background:#e4e1da;border:1px solid ' + COLD + '"></i>Other day</div>' +
-      '<div><i style="background:#bdb8ad;opacity:.6"></i>No zone map</div>';
-    return div;
+    return (legend.div = L.DomUtil.create("div", "legend"));
   };
   legend.addTo(map);
+  function renderLegend() {
+    var on = state.wealth !== "off";
+    var ramp = function (colors) { return '<span class="ramp">' + colors.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join("") + "</span>"; };
+    legend.div.innerHTML = on
+      ? "<div>Typical home value</div><div>" + ramp(Wealth.HOT) + " Trash out</div><div>" + ramp(Wealth.COLD) + " Other day</div>" +
+        '<div class="ends"><span>under $650k</span><span>$1.3M+</span></div>'
+      : '<div><i style="background:' + HOT + '"></i>Trash out</div>' +
+        '<div><i style="background:#e4e1da;border:1px solid ' + COLD + '"></i>Other day</div>' +
+        '<div><i style="background:#bdb8ad;opacity:.6"></i>No zone map</div>';
+  }
 
   // ---------- state ----------
   var state = readHash() || { night: new Date().getDay(), mode: "eve" };
+  state.wealth = "off";   // "off", or the lowest typical home value to show (0 = all)
+
+  // Draws home values and returns tonight's zones, wealthiest first.
+  function renderWealth(target) {
+    if (coldWealth) { coldWealth.remove(); coldWealth = null; }
+    hotWealth.clearLayers(); betPins.clearLayers();
+    if (state.wealth === "off") return [];
+    var min = state.wealth, bets = [];
+    coldWealth = L.layerGroup(Wealth.areas().filter(function (a) { return a.home >= min; }).map(function (a) {
+      return L.polygon(Wealth.toLatLngs(a.geo), { renderer: wealthRenderer, interactive: false, stroke: false,
+        fillColor: Wealth.COLD[Wealth.bin(a.home)], fillOpacity: 0.42 });
+    })).addTo(map);
+    if (target === null) return [];
+
+    ZONED.forEach(function (z) {
+      z.layer.eachLayer(function (l) {
+        if (l._days.indexOf(target) === -1) return;
+        var size = 0, sum = 0, pass = 0, biggest = null;
+        Wealth.piecesOf(l).forEach(function (p) {
+          size += p.size; sum += p.size * p.a.home;
+          if (p.a.home < min) return;
+          pass += p.size;
+          if (!biggest || p.size > biggest.size) biggest = p;
+          hotWealth.addLayer(L.polygon(Wealth.toLatLngs(p.geo), { renderer: wealthRenderer, interactive: false, stroke: false,
+            fillColor: Wealth.HOT[Wealth.bin(p.a.home)], fillOpacity: 0.85 }));
+        });
+        // Most of the zone has to qualify, and it has to be worth the drive (4.4e-5 square degrees is about 0.4 sq km).
+        if (biggest && size > 4.4e-5 && pass / size >= 0.5) bets.push({ name: z.name, home: sum / size, bounds: l.getBounds(), pin: pinSpot(biggest.geo) });
+      });
+    });
+    var n = 0, sum = 0, pass = 0, bounds = L.latLngBounds([]);
+    concordPts.forEach(function (m) {
+      if (m._day !== target || !m._area) return;
+      n++; sum += m._area.home; if (m._area.home >= min) pass++;
+      bounds.extend(m.getLatLng());
+    });
+    if (n && pass / n >= 0.5) bets.push({ name: "Concord", home: sum / n, bounds: bounds, pin: bounds.getCenter() });
+
+    bets.sort(function (a, b) { return b.home - a.home; });
+    var top = bets.slice(0, 5);
+    top.forEach(function (b, i) { b.tag = String(i + 1); });
+    // Always include the best zone at home, even when pricier towns fill the list.
+    var home = bets.filter(function (b) { return b.name === "Waltham"; })[0];
+    if (home && top.indexOf(home) === -1) { home.tag = "W"; top.push(home); }
+    top.forEach(function (b) {
+      betPins.addLayer(L.marker(b.pin, { interactive: false, keyboard: false, icon: L.divIcon({ className: "bet-pin", html: b.tag, iconSize: [24, 24] }) }));
+    });
+    return top;
+  }
+  function pinSpot(mp) {
+    var ring = mp.map(function (p) { return p[0]; }).sort(function (a, b) { return b.length - a.length; })[0];
+    var x = 0, y = 0, s = 0;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      // Offset from the first point: raw degrees lose precision here.
+      var ax = ring[j][0] - ring[0][0], ay = ring[j][1] - ring[0][1], bx = ring[i][0] - ring[0][0], by = ring[i][1] - ring[0][1];
+      var c = ax * by - bx * ay; s += c; x += (ax + bx) * c; y += (ay + by) * c;
+    }
+    return s ? [ring[0][1] + y / (3 * s), ring[0][0] + x / (3 * s)] : [ring[0][1], ring[0][0]];
+  }
+
 
   function targetDay() {
     var d = state.mode === "eve" ? state.night + 1 : state.night;
@@ -142,6 +224,13 @@
       b.setAttribute("aria-checked", b.dataset.m === state.mode ? "true" : "false");
     });
 
+    var wealthOn = state.wealth !== "off";
+    document.querySelectorAll(".wealth button").forEach(function (b) {
+      b.setAttribute("aria-checked", b.dataset.w === String(state.wealth) ? "true" : "false");
+    });
+    renderLegend();
+    var bets = renderWealth(target);
+
     var results = [];
     ZONED.forEach(function (z) {
       var hit = 0, total = 0, bounds = L.latLngBounds([]);
@@ -150,8 +239,8 @@
         total++;
         if (on) { hit++; bounds.extend(l.getBounds()); }
         l.setStyle(on
-          ? { color: "#b8440a", weight: 1.2, fillColor: HOT, fillOpacity: 0.55 }
-          : { color: COLD, weight: 0.8, fillColor: "#e4e1da", fillOpacity: 0.35 });
+          ? { color: "#b8440a", weight: wealthOn ? 2 : 1.2, fillColor: HOT, fillOpacity: wealthOn ? 0 : 0.55 }
+          : { color: COLD, weight: 0.8, fillColor: "#e4e1da", fillOpacity: wealthOn ? 0 : 0.35 });
         if (on) l.bringToFront();
       });
       results.push({ name: z.name, hit: hit, total: total, unit: z.key === "boston" ? "districts" : "zones", bounds: bounds, link: z.link });
@@ -161,7 +250,10 @@
     concordPts.forEach(function (m) {
       var on = m._day === target;
       if (on) { cHit++; cBounds.extend(m.getLatLng()); }
-      m.setStyle({ fillColor: on ? HOT : COLD, radius: on ? 3 : 2, fillOpacity: on ? 0.9 : 0.35 });
+      var a = wealthOn && m._area;
+      var hidden = wealthOn && (!a || a.home < state.wealth);
+      m.setStyle({ fillColor: on ? (a ? Wealth.HOT[Wealth.bin(a.home)] : HOT) : COLD, radius: on ? 3 : 2,
+        fillOpacity: hidden ? 0 : on ? 0.9 : wealthOn ? 0 : 0.35 });
     });
     results.push({ name: "Concord", hit: cHit, total: concordPts.length, unit: "homes", bounds: cBounds,
       link: "https://concordma.gov/482/Solid-Waste-Disposal" });
@@ -186,7 +278,16 @@
         (state.mode === "eve" ? ". Stuff goes to the curb tonight." : ". Go early, before the trucks.") + "</div>";
     }
 
-    var html = "<h2>Towns with zone maps</h2>";
+    var html = "";
+    if (wealthOn && target !== null) {
+      html += "<h2>Best bets " + (state.mode === "eve" ? "that night" : "that morning") + "</h2>";
+      html += bets.length ? bets.map(function (b, i) {
+        return '<div class="town on bet" data-bet="' + i + '"><div class="row"><span class="name"><span class="bet-pin">' + b.tag + "</span> " + b.name + (b.tag === "W" ? "'s best" : "") +
+          '</span><span class="tag">homes ~' + Wealth.money(b.home) + "</span></div></div>";
+      }).join("") : '<div class="none">No trash zones that night are mostly in this price range. Try a lower one.</div>';
+    }
+    html += "<h2>Towns with zone maps</h2>";
+
     results.forEach(function (r, i) {
       var tag = r.hit
         ? (r.unit === "homes" ? Math.round(100 * r.hit / r.total) + "% of homes" : r.hit + " of " + r.total + " " + r.unit)
@@ -208,7 +309,7 @@
     list.querySelectorAll(".town").forEach(function (el) {
       el.addEventListener("click", function (e) {
         if (e.target.tagName === "A") return;
-        var r = results[el.dataset.i];
+        var r = el.dataset.bet ? bets[el.dataset.bet] : results[el.dataset.i];
         if (r && r.bounds.isValid()) map.fitBounds(r.bounds, { padding: [30, 30] });
         else if (el.dataset.town && townLayers[el.dataset.town]) map.fitBounds(townLayers[el.dataset.town].getBounds(), { padding: [30, 30] });
         if (window.innerWidth <= 760) document.getElementById("map").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -239,7 +340,29 @@
     b.addEventListener("click", function () { state.mode = b.dataset.m; render(); saveHash(); });
   });
 
+  // ---------- home values ----------
+  function setWealth(w) {
+    if (w === "off") { state.wealth = w; render(); return Promise.resolve(); }
+    var bar = document.querySelector(".wealth");
+    bar.classList.add("busy");
+    return Wealth.load().then(function () {
+      concordPts.forEach(function (m) { if (m._area === undefined) { var p = m.getLatLng(); m._area = Wealth.at(p.lat, p.lng); } });
+      state.wealth = +w;
+      render();
+    }).catch(function () {
+      alert("Couldn't load the home value data. Check your connection and try again.");
+    }).then(function () { bar.classList.remove("busy"); });
+  }
+  document.querySelectorAll(".wealth button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      map.closePopup();
+      setWealth(b.dataset.w);
+      try { localStorage.setItem("curb-night-wealth", b.dataset.w); } catch (e) {}
+    });
+  });
+
   // ---------- where am I ----------
+
   var me = null, meRing = null;
   var locate = L.control({ position: "topright" });
   locate.onAdd = function () {
@@ -280,4 +403,7 @@
   });
 
   render();
+  var saved = null;
+  try { saved = localStorage.getItem("curb-night-wealth"); } catch (e) {}
+  if (saved && saved !== "off" && document.querySelector('.wealth button[data-w="' + saved + '"]')) setWealth(saved);
 })();

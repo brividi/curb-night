@@ -29,14 +29,14 @@ header {
 h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
 .sub { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; }
-.days, .mode {
+.days, .mode, .wealth {
   display: flex;
   border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
   background: var(--bg);
 }
-.days button, .mode button {
+.days button, .mode button, .wealth button {
   border: 0;
   background: transparent;
   padding: 8px 11px;
@@ -46,9 +46,9 @@ h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
   cursor: pointer;
   min-width: 44px;
 }
-.days button + button, .mode button + button { border-left: 1px solid var(--line); }
-.days button:hover, .mode button:hover { background: #ece8df; }
-.days button[aria-checked="true"], .mode button[aria-checked="true"] {
+.days button + button, .mode button + button, .wealth button + button { border-left: 1px solid var(--line); }
+.days button:hover, .mode button:hover, .wealth button:hover { background: #ece8df; }
+.days button[aria-checked="true"], .mode button[aria-checked="true"], .wealth button[aria-checked="true"] {
   background: var(--ink);
   color: #fff;
 }
@@ -129,7 +129,19 @@ h2 {
 }
 button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
+.wealth-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 7px 18px; background: var(--card); border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+.wealth button { padding: 5px 13px; font-size: 14px; }
+.wealth.busy { opacity: .5; }
+.bet-pin { background: var(--ink); color: #fff; border-radius: 50%; font: 700 13px/22px system-ui, sans-serif; text-align: center; border: 1px solid #fff; }
+span.bet-pin { display: inline-block; width: 24px; height: 24px; margin-right: 4px; }
+.legend .ramp { display: inline-flex; vertical-align: -1px; margin-right: 4px; }
+.legend .ramp i { margin: 0; border-radius: 0; width: 14px; }
+.legend .ends { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; }
+
 @media (max-width: 760px) {
+  .wealth-bar { padding: 7px 12px; gap: 8px; font-size: 13px; }
+  .wealth { flex: 1; }
+  .wealth button { flex: 1; min-height: 40px; padding: 0 2px; font-size: 13px; }
   html, body { height: auto; }
   body { -webkit-text-size-adjust: 100%; }
   header {

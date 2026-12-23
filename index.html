@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <title>Curb Night: Waltham Trash Day Map</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header>
@@ -36,6 +36,16 @@
     </div>
   </div>
 </header>
+<div class="wealth-bar">
+  <span>Home value</span>
+  <div class="wealth" role="radiogroup" aria-label="Show areas by typical home value">
+    <button data-w="off" role="radio">Off</button>
+    <button data-w="0" role="radio">All</button>
+    <button data-w="800000" role="radio">$800k+</button>
+    <button data-w="1000000" role="radio">$1M+</button>
+    <button data-w="1300000" role="radio">$1.3M+</button>
+  </div>
+</div>
 
 <main>
   <div id="map" aria-label="Map of trash zones"></div>
@@ -45,6 +55,7 @@
     <details class="about">
       <summary>Where this comes from</summary>
       <p>Zones come from each city's own GIS map: Waltham, Newton, Boston and Concord (Concord is mapped by parcel, so it shows as dots). Other towns don't publish a zone map, so they show in gray with a link to their lookup.</p>
+      <p>Home values are the typical (median) owner-occupied home by neighborhood, from the U.S. Census American Community Survey, 2020–2024. That is a stand-in for wealth: nobody publishes net worth by neighborhood. Areas that are mostly rentals can be blank.</p>
       <p>Holidays push pickup back a day for the rest of that week. Check the town calendar on holiday weeks.</p>
     </details>
   </aside>
@@ -52,6 +63,7 @@
 
 <script src="vendor/leaflet.js"></script>
 <script src="data.js"></script>
-<script src="app.js?v=2"></script>
+<script src="wealth-map.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
